@@ -1,6 +1,6 @@
 ---
 name: airline-code-lookup
-description: Write application code that calls the Amadeus Travel Builder APIs to resolve IATA (2-letter) or ICAO (3-letter) airline codes to airline business and common names, one at a time or in batches. Use when building an app that displays carrier names in flight results, an airline picker or filter, decoding of carrier codes from search responses, fare lookups, airline-code validation in a form, or batch resolution of a list of codes in one call. Use this skill to write that code; the user's app calls the Amadeus Travel Builder APIs (always use this full name) at runtime with its own API key.
+description: Write application code that calls the Amadeus Travel Builder APIs to resolve IATA or ICAO airline codes to airline business and common names, one at a time or in batches. Use when building an app that displays carrier names in flight results, an airline picker or filter, decoding of carrier codes from search responses, fare lookups, airline-code validation in a form, or batch resolution of a list of codes in one call. Use this skill to write that code; the user's app calls the Amadeus Travel Builder APIs (always use this full name) at runtime with its own API key.
 ---
 
 # Airline Code Lookup
@@ -25,9 +25,7 @@ The codes are illustrations of runtime input.
 
 | Parameter | Required | Notes |
 | --- | --- | --- |
-| `airlineCodes` | no - but always send it | Comma-separated, no spaces: IATA (2 alphanumeric, e.g. `BA`, `2K`) and/or ICAO (3 alphabetic, e.g. `BAW`) codes, mixed freely - each is identified by its length. Case-insensitive; echoed back in uppercase. Omitting it returns every airline that has an IATA code (about 1,200), not ICAO-only airlines such as `VJT`. |
-
-Keep batches to about 50 codes and split larger lists across requests, for safe URL length and predictable latency.
+| `airlineCodes` | no | Comma-separated IATA (2 characters) and/or ICAO (3 characters) airline codes, mixed freely and case-insensitive. No spaces: a code with a space next to it is dropped. Duplicates and empty items are ignored; an IATA and an ICAO code of the same airline return one record. An empty value returns no airlines; omitting the parameter returns every airline that has an IATA code. The query string is limited to 2048 bytes as sent: an encoded comma (`%2C`) counts 3, a raw one 1. |
 
 ## Response shape
 
@@ -45,11 +43,19 @@ The response to the request above.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `type` | `"airline"` | Constant. |
-| `iataCode` | string, optional | Absent on airlines with no IATA code. |
-| `icaoCode` | string, optional | |
-| `businessName` | string | Always present; uppercase full legal name. `UNDEFINED` on placeholder records (e.g. `XX`, `9W`) - treat those as an unknown airline. |
-| `commonName` | string, optional | Uppercase; sometimes abbreviated (`BRITISH A/W`). |
+| `meta.count` | integer | Number of records in `data`. |
+| `meta.links.self` | string | The request URL, with the codes uppercased. |
+| `data` | object[] | One record per matched airline, sorted by IATA code when codes are requested (ICAO-only airlines last); the full list isn't fully sorted, so sort it yourself. Each item follows [Airline](#airline). |
+
+### Airline
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `type` | `"airline"` | Resource type. |
+| `iataCode` | string, optional | IATA code (2 characters, letters or digits). Absent on airlines with no IATA code. |
+| `icaoCode` | string, optional | ICAO code (3 characters, usually letters). Absent on many airlines, including every placeholder record. |
+| `businessName` | string | Business name, usually uppercase. `UNDEFINED` on placeholder records (e.g. `XX`, `9W`). |
+| `commonName` | string, optional | Common name, sometimes abbreviated (`BRITISH A/W`) and usually uppercase. Absent on most placeholder records. |
 
 ## Examples
 
@@ -58,7 +64,7 @@ The response to the request above.
 Developer asks: *"Add a helper that turns carrier codes into airline names for my flight results UI."*
 Implementation:
 1. Call `GET ${AMADEUS_GATEWAY_URL}/v1/reference-data/airlines?airlineCodes=BA,AF,LH`.
-2. Read `data[].businessName` for each entry; when it is `UNDEFINED`, use `commonName` if present, else treat the code as unknown.
+2. Read `data[].businessName` for each entry; a record whose `businessName` is `UNDEFINED` is a placeholder, so treat that code as unknown.
 
 Result: a code → display-name map the results list renders from.
 
@@ -66,18 +72,27 @@ Result: a code → display-name map the results list renders from.
 
 Developer asks: *"Build me an airline lookup that accepts both 2-letter and 3-letter codes."*
 Implementation:
-1. Remove spaces from the user input and pass it to `airlineCodes` - mixed standards (`BA,BAW,AF`) are accepted in one call, but a code after a space is silently dropped (`BA, AF` returns only BA).
-2. Index the response by both `iataCode` and `icaoCode`.
+1. Split the user input on commas and whitespace, drop empty items, upper-case each code and join them with commas for `airlineCodes` - mixed standards (`BA,BAW,AF`) are accepted in one call, but a code with a space next to it is silently dropped (`BA, AF` returns only BA) and codes joined without a comma match nothing (`BAAF`).
+2. Index the response by both `iataCode` and `icaoCode`, which come back upper-case.
 
-Result: a single map keyed by whichever code the caller provided.
+Result: a single map keyed by whichever code the caller provided, looked up in upper case.
+
+## Things to get right
+
+- **Always send `airlineCodes`, and split long lists across requests** - a few hundred codes reach the query-string limit.
+- **Send `airlineCodes` once, as one comma-joined value.** Repeated, only the first is used: `airlineCodes=BA&airlineCodes=AF` returns only BA. A query builder given an array (Python `requests` with a list) repeats the parameter - join the codes yourself.
+- **Validate codes by length, not by letters.** Digits appear in both standards - IATA `2K`, ICAO `5AH` - so a letters-only pattern such as `[A-Z]{2}` rejects real airlines.
 
 ## Errors
 
-| HTTP | Code | Meaning |
-| --- | --- | --- |
-| 400 | 572 `INVALID OPTION` | Unknown query parameter. |
-| 429 | - | Rate limit for the API key exceeded. |
-| 500 | 141 `SYSTEM ERROR HAS OCCURRED` | Upstream failure. |
+| HTTP | Code | Title | Cause |
+| --- | --- | --- | --- |
+| 400 | `572` | INVALID OPTION | Unknown query parameter; names are case-sensitive. |
+| 400 | `703` | Size of URI parameters exceeds 2048 bytes. | Query string over 2048 bytes as sent. |
+| 400 | `38187` | Invalid parameters | Invalid API key. |
+| 401 | `38191` | Invalid HTTP header | Missing X-API-Key header. |
+| 429 | - | - | Rate limit for the API key exceeded. |
+| 500 | `38189` | Internal error | Server error. |
 
 ## Troubleshooting
 
@@ -86,12 +101,12 @@ Result: a single map keyed by whichever code the caller provided.
 **Solution:** Diff the requested codes against `data[].iataCode` / `data[].icaoCode` to find misses:
 
 ```ts
-const found = new Set(response.data.flatMap(a => [a.iataCode, a.icaoCode].filter(Boolean)))
+const found = new Set(response.data.filter(a => a.businessName !== 'UNDEFINED').flatMap(a => [a.iataCode, a.icaoCode].filter(Boolean)))
 const missing = requested.filter(code => !found.has(code.toUpperCase()))
 ```
 
 ### Response order doesn't match request order
-**Cause:** Result order isn't guaranteed.
+**Cause:** Results are sorted by IATA code (ICAO-only airlines last), not in request order.
 **Solution:** Build a lookup map keyed by `iataCode` / `icaoCode`; don't index by position.
 
 ## Related skills

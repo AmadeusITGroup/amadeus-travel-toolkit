@@ -16,28 +16,30 @@ Base URL: `https://api.amadeus.com`; default to env vars `AMADEUS_GATEWAY_URL` a
 ## Endpoint
 
 ```
-GET https://api.amadeus.com/v1/reference-data/locations/airports?latitude={lat}&longitude={lon}
+GET https://api.amadeus.com/v1/reference-data/locations/airports?latitude=51.5074&longitude=-0.1278&radius=100
 ```
+
+The coordinates and radius are illustrations of runtime input.
 
 ## Parameters
 
 | Parameter | Required | Type | Default | Notes |
 | --- | --- | --- | --- | --- |
-| `latitude` | yes | number | - | Decimal degrees. |
-| `longitude` | yes | number | - | Decimal degrees. |
-| `radius` | no | integer | `500` | Search radius in **km** (no other unit), `0`-`500`. |
-| `sort` | no | enum | `relevance` | See sort modes below. |
-| `page[limit]` | no | integer | `10` | URL-encode brackets in clients that require it (`page%5Blimit%5D`). |
-| `page[offset]` | no | integer | `0` | |
+| `latitude` | yes | number, -90 to 90 | - | Search centre in decimal degrees, with a dot as the decimal separator. |
+| `longitude` | yes | number, -180 to 180 | - | Search centre in decimal degrees. The search doesn't wrap at ±180°: airports across the antimeridian are missing. |
+| `radius` | no | integer, 0 to 500 | `500` | Search radius in km; `0` returns no airports. It filters on the exact distance while `distance.value` is rounded down, so an airport shown at N km can need `radius` N+1. |
+| `page[limit]` | no | integer, 1 to 32767 | `10` | Maximum number of airports in the page. |
+| `page[offset]` | no | integer, 0 to 50 | `0` | Zero-based index of the first airport in the page; at most 50 and at most `meta.count`, even when `meta.links` point further. Raise `page[limit]` to read more airports. |
+| `sort` | no | `relevance` \| `distance` \| `analytics.flights.score` \| `analytics.travelers.score` | `relevance` | Sort order; one value, case-sensitive. |
 
 ### Sort modes
 
 | Sort | Orders by | Use for |
 | --- | --- | --- |
-| `relevance` *(default)* | A score that grows with the airport's traffic and shrinks with its distance from the query point | An "airports to consider" list |
-| `distance` | Straight-line distance from the query point | A closest-airport feature |
-| `analytics.flights.score` | Approximate flight volume (last reference year) | Ranking by flight volume |
-| `analytics.travelers.score` | Approximate traveler volume (last reference year) | Ranking by traveler numbers; a region's main airports |
+| `relevance` *(default)* | A score that grows with the airport's traffic and shrinks with its distance from the query point, highest first | An "airports to consider" list |
+| `distance` | Straight-line distance from the query point, nearest first | A closest-airport feature |
+| `analytics.flights.score` | Flight volume, busiest first | Ranking by flight volume |
+| `analytics.travelers.score` | Traveler volume, busiest first | Ranking by traveler numbers; a region's main airports |
 
 ## Response shape
 
@@ -45,7 +47,11 @@ GET https://api.amadeus.com/v1/reference-data/locations/airports?latitude={lat}&
 {
   "meta": {
     "count": 7,
-    "links": { "self": "...", "next": "...&page%5Boffset%5D=5&page%5Blimit%5D=5", "last": "...&page%5Boffset%5D=2&page%5Blimit%5D=5" }
+    "links": {
+      "self": "https://api.amadeus.com/v1/reference-data/locations/airports?latitude=51.5074&longitude=-0.1278&radius=100&page%5Blimit%5D=5",
+      "next": "https://api.amadeus.com/v1/reference-data/locations/airports?latitude=51.5074&longitude=-0.1278&radius=100&page%5Boffset%5D=5&page%5Blimit%5D=5",
+      "last": "https://api.amadeus.com/v1/reference-data/locations/airports?latitude=51.5074&longitude=-0.1278&radius=100&page%5Boffset%5D=2&page%5Blimit%5D=5"
+    }
   },
   "data": [
     {
@@ -73,25 +79,41 @@ GET https://api.amadeus.com/v1/reference-data/locations/airports?latitude={lat}&
   ]
 }
 ```
-First result of Example 1's request (central London, 100 km, 5 per page).
+First result of Example 2's request with `page[limit]=5` (central London, 100 km, relevance order); scores, `relevance` and `timeZoneOffset` (with daylight saving time) vary over time.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `type` | `"location"` | Constant. |
-| `subType` | `"AIRPORT"` | Always. |
-| `name` / `detailedName` | string | E.g. `HEATHROW` / `LONDON/GB:HEATHROW`. |
-| `timeZoneOffset` | string | E.g. `+01:00`. |
-| `iataCode` | string | 3-letter IATA. |
-| `geoCode` | `{ latitude, longitude }` | Numbers. |
-| `address.cityName` / `address.cityCode` | string | E.g. `LONDON` / `LON`. |
-| `address.countryName` / `address.countryCode` | string | `countryCode` is ISO 3166-1 alpha-2, uppercase. |
-| `address.stateCode` | string | Optional, e.g. `NY`. |
-| `address.regionCode` | string | E.g. `EUROP`, `NAMER`, `ASIA`. |
-| `distance` | `{ value: integer, unit: "KM" }` | Distance from the query point. |
-| `analytics` | `{ flights: { score }, travelers: { score } }` | |
-| `relevance` | number | Always present, whatever the `sort`. Depends on the query point, so the same airport scores differently in each query. |
+| `meta.count` | integer | Total number of airports matching the query, across all pages. |
+| `meta.links.self` | string | The request URL. |
+| `meta.links.next` | string, optional | Next page; present when airports remain. Its offset can exceed 50. |
+| `meta.links.previous` | string, optional | Previous page; present when the offset is at least the limit. |
+| `meta.links.last` | string, optional | Page at offset `count - limit`; present when `count` exceeds the limit. Its offset can exceed 50. |
+| `meta.links.first` | string, optional | First page; present when the offset is above 0. |
+| `data` | object[] | The page of airports, in `sort` order. Empty when no airport is in range. Each item follows [Airport](#airport). |
 
-`meta.count` is the total. `meta.links.last` points at offset `count - limit`, which can exceed the offset limit.
+### Airport
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `type` | `"location"` | Resource type. |
+| `name` | string | Short name, uppercase, at most 30 characters; longer names are cut or abbreviated (`GREATER ROCHESTER INTL`), and some airports are named just `AIRPORT` (`LGG`). |
+| `detailedName` | string | City, optional state code, country code and airport name (`LONDON/GB:HEATHROW`), cut at 30 characters; some airports have no `:airport` part (`BERU/KI`). |
+| `timeZoneOffset` | string | UTC offset of the airport on the day of the call, including daylight saving time. |
+| `iataCode` | string | IATA airport code. |
+| `geoCode.latitude` | number | Airport latitude in decimal degrees. |
+| `geoCode.longitude` | number | Airport longitude in decimal degrees. |
+| `address.cityName` | string | Name of the city the airport serves, uppercase. |
+| `address.cityCode` | string | IATA code of the city the airport serves. |
+| `address.countryName` | string | Country name, uppercase. |
+| `address.countryCode` | string | ISO 3166-1 alpha-2 country code, e.g. `GB` for the United Kingdom. |
+| `address.stateCode` | string, optional | State or province code, present only in some countries (e.g. `NY` in the US). |
+| `address.regionCode` | string | Amadeus world-region code, e.g. `EUROP`, `NAMER`, `ASIA`. |
+| `distance.value` | integer | Great-circle distance from the search centre in whole km, rounded down - not a travel distance. |
+| `distance.unit` | `"KM"` | Distance unit. |
+| `analytics.flights.score` | integer | Flight-volume score; higher is busier, and small airports can score 0. |
+| `analytics.travelers.score` | integer | Traveler-volume score; higher is busier, and small airports can score 0. |
+| `relevance` | number | Higher is more relevant; grows with the airport's traffic and shrinks with its distance. Present whatever the `sort`, and specific to the query point. |
+| `subType` | `"AIRPORT"` | Always `AIRPORT`; cities are never returned. |
 
 ## Examples
 
@@ -100,10 +122,10 @@ First result of Example 1's request (central London, 100 km, 5 per page).
 Developer asks: *"Add a feature that lists the 5 airports nearest the user's current location."*
 Implementation:
 1. Capture the user's lat/lon from the browser geolocation API.
-2. Call `GET ${AMADEUS_GATEWAY_URL}/v1/reference-data/locations/airports?latitude=51.5074&longitude=-0.1278&radius=100&page%5Blimit%5D=5` - the coordinates stand for the captured position.
-3. Render `name` (or `detailedName`), `iataCode`, and `distance.value` km in the order returned (the API has already ranked by relevance).
+2. Call `GET ${AMADEUS_GATEWAY_URL}/v1/reference-data/locations/airports?latitude=51.5074&longitude=-0.1278&radius=100&sort=distance&page%5Blimit%5D=5` - the coordinates stand for the captured position.
+3. Render `name` with `address.cityName`, `iataCode` and `distance.value` km in the order returned (`sort=distance` ranks the closest airport first; the default relevance order can put a farther, busier airport ahead).
 
-Result: a relevance-ranked nearby-airports list in the UI.
+Result: a nearby-airports list in the UI, closest first.
 
 ### Example 2: Alternative-airport suggestions for a region
 
@@ -126,38 +148,41 @@ Result: a closest-airport option showing straight-line distance in km.
 ## Things to get right
 
 - **This endpoint returns airports only, never cities.** For a unified city + airport result set, use the [airport-city-search](../airport-city-search/SKILL.md) skill - filtering this one won't surface cities.
-- **`distance` is straight-line, not driving distance.** Labelling it "X km drive" misleads users - present it as "X km away" or similar.
-- **For a region's main airports, sort by `analytics.travelers.score` and raise `page[limit]` when filtering results** - filtering runs after paging, so a page of the requested size can leave too few matches. Cover a country beyond the 500 km radius with several points merged by `iataCode`.
+- **Display `name` with `address.cityName`, not `detailedName`.** Some airports' `name` is just `AIRPORT` (for example, Liège's `LGG`), so show it next to the city, or the city alone. `detailedName` is cut at 30 characters and can lack the airport part (for example, `BERU/KI`).
+- **`distance` is straight-line, not driving distance.** Label it "X km away", not as a drive or travel time.
+- **Pass a `radius` for a "nearby" feature.** It defaults to 500 km, which reaches airports hours away; 50-100 km suits most nearby lists.
+- **For a region's main airports, sort by `analytics.travelers.score` and raise `page[limit]` when filtering results** - there is no server-side filter, so client-side filtering sees only the returned page, which can leave too few matches. Cover a country beyond the 500 km radius with several points merged by `iataCode`.
 - **A radius search has no country boundary.** When the user requests airports within a particular country, retain only records whose `address.countryCode` equals that country's ISO code. Excluding named neighbouring countries is insufficient because the radius may reach others.
 - **`countryCode` is the ISO 3166-1 alpha-2 code, which can differ from the everyday abbreviation** - e.g. `GB` for the United Kingdom, not `UK`, so a filter on `UK` matches nothing.
-- **Offsets above 50 return 400, including those in `meta.links.next`.** Increase `page[limit]` when more results are needed (`1000` is accepted); follow pagination links only while their offset is at most 50.
+- **Don't follow `meta.links` past offset 50.** `page[offset]` above 50 returns 400 `4926`, yet `links.next` and `links.last` can point further (`next` sits at offset + limit, so at offset 50 with `page[limit]=1` it points at 51). Raise `page[limit]` instead (up to 32767); follow pagination links only while their offset is at most 50.
 - **The search doesn't wrap at ±180° longitude.** Near the antimeridian (e.g. Fiji), airports just across it are missing - query a point on each side and merge by `iataCode`.
 - **Closed airports can still be listed**, such as Berlin `TXL`.
 
 ## Errors
 
-| HTTP | Code | Title |
-| --- | --- | --- |
-| 400 | 477 | INVALID FORMAT |
-| 400 | 572 | INVALID OPTION |
-| 400 | 4926 | INVALID DATA RECEIVED - e.g. `page[offset]` above 50 |
-| 400 | 32171 | MANDATORY DATA MISSING - `source.parameter` names the missing one |
-| 429 | - | Rate limit for the API key exceeded. |
-| 500 | 141 | SYSTEM ERROR HAS OCCURRED |
+| HTTP | Code | Title | Cause |
+| --- | --- | --- | --- |
+| 400 | `477` | INVALID FORMAT | A value that isn't a number (`abc`, `51,5074`), a decimal for an integer parameter, a negative `page[limit]` or `page[offset]`, or an integer above 32767. |
+| 400 | `572` | INVALID OPTION | Unknown query parameter; names are case-sensitive. |
+| 400 | `703` | Size of URI parameters exceeds 2048 bytes. | URL-encoded query string over 2048 bytes. |
+| 400 | `4926` | INVALID DATA RECEIVED | `latitude`, `longitude` or `radius` out of range, `sort` not one of its values, `page[limit]=0`, or `page[offset]` above 50 or above `meta.count`. |
+| 400 | `32171` | MANDATORY DATA MISSING | `latitude` or `longitude` missing; `source.parameter` names it. |
+| 400 | `38187` | Invalid parameters | Invalid API key. |
+| 401 | `38191` | Invalid HTTP header | Missing X-API-Key header. |
+| 429 | - | - | Rate limit for the API key exceeded. |
+| 500 | `141` | SYSTEM ERROR HAS OCCURRED | Upstream failure. |
+
+Error bodies are `{ "errors": [{ "status", "code", "title", "detail"?, "source"? }] }`.
 
 ## Troubleshooting
 
 ### Empty result set
-**Cause:** `radius=0`, or no airports within range of the coordinates.
-**Solution:** Default `radius` to 50-100 km for "nearby", up to 500 for region-wide; never pass 0.
-
-### Bracket parameters silently dropped
-**Cause:** Some HTTP clients don't URL-encode `[` and `]`.
-**Solution:** URL-encode brackets: `page[limit]` → `page%5Blimit%5D`, `page[offset]` → `page%5Boffset%5D`.
+**Cause:** `radius=0`; no airports within range of the coordinates; `page[offset]` equal to `meta.count`; or coordinates that aren't valid numbers - `latitude=NaN` returns 200 with no airports instead of an error.
+**Solution:** Never pass `radius=0`, page only while `page[offset]` is below `meta.count`, and validate coordinates (finite, within ±90 / ±180) before calling.
 
 ## Related skills
 
 These are part of the same `amadeus-travel-builder` plugin - if one isn't available in your environment, its source lives alongside this one at https://github.com/AmadeusITGroup/amadeus-travel-toolkit/tree/main/plugins/amadeus-travel-builder/skills.
 
-- [airport-city-search](../airport-city-search/SKILL.md) - when you only have a place name (a hotel's city, an attraction), resolve it to coordinates first, then call this.
+- [airport-city-search](../airport-city-search/SKILL.md) - when you only have a place name (a hotel's city, an attraction), resolve it to coordinates first (its `geoCode`, returned with `view=FULL`), then call this.
 - [flight-search](../flight-search/SKILL.md) - pass a picked airport's `iataCode` as a search origin or destination, with `+` to keep the search on that airport.

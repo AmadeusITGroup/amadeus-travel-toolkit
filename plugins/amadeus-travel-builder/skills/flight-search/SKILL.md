@@ -5,7 +5,7 @@ description: Write application code that calls the Amadeus Travel Builder APIs t
 
 # Flight search
 
-Build flight search across multiple airline merchants with a single API call. Each result includes pricing, full itinerary detail, and a deep link that redirects to the merchant's site.
+Build flight search across multiple airline merchants with a single API call. Each result includes pricing and full itinerary detail, usually with a deep link that redirects to the merchant's site.
 
 You write the code; the user's app calls the Amadeus Travel Builder APIs at runtime with its own API key - you don't call them from this conversation.
 
@@ -23,14 +23,14 @@ One call covers one-way, return, multi-city and open-jaw searches.
 
 ## Quick start
 
-Paths, parameter names, `flow=NETWORK` and enum values are literal - send them exactly as shown. Locations, dates, counts, locale and currency are illustrations of runtime input, never defaults.
+Paths, parameter names, `flow=NETWORK` and enum values are literal. Locations, dates, counts, locale and currency illustrate runtime input, never defaults.
 
 ```
 GET ${AMADEUS_GATEWAY_URL}/api/v3/search/?origins=LON,PAR&destinations=PAR,LON&dates=<outbound YYYY-MM-DD>,<return YYYY-MM-DD>&locale=en-GB&flow=NETWORK&adults=1&travel_class=ECONOMY&currency=GBP
 X-API-Key: <key>
 ```
 
-The three lists are **positional** - `origins[i]`, `destinations[i]` and `dates[i]` together define the i-th leg:
+The lists are **positional**: `origins[i]`, `destinations[i]` and `dates[i]` define leg i.
 
 | Shape | `origins` | `destinations` | `dates` |
 | --- | --- | --- | --- |
@@ -39,149 +39,87 @@ The three lists are **positional** - `origins[i]`, `destinations[i]` and `dates[
 | Multi-city `BOS → AMS → CDG → BOS` | `BOS,AMS,CDG` | `AMS,CDG,BOS` | `D1,D2,D3` |
 | Open-jaw `BOS → AMS, CDG → BOS` | `BOS,CDG` | `AMS,BOS` | `D1,D2` |
 
-`D1` < `D2` < `D3` are future dates in `YYYY-MM-DD`.
+`D1` ≤ `D2` ≤ `D3` are dates in `YYYY-MM-DD`, today or later.
 
 ## Parameters
 
 ### Required parameters
 
-| Parameter | Type | Notes |
-| --- | --- | --- |
-| `origins` | CSV of `[A-Z]{3}`, 1-6 items | Departure city or airport IATA codes, optionally with a `+` suffix. |
-| `destinations` | CSV of `[A-Z]{3}`, 1-6 items | Arrival city or airport IATA codes, optionally with a `+` suffix. |
-| `dates` | CSV of ISO dates, 1-6 items | `YYYY-MM-DD`, all in the future, in ascending order. |
-| `locale` | BCP 47 string | E.g. `en-US`, `fr-FR`. Doesn't change which merchants answer or their texts. |
-| `flow` | enum | Always `NETWORK`. No default. |
+| Parameter | Required | Type | Notes |
+| --- | --- | --- | --- |
+| `origins` | yes | CSV of string `[A-Za-z]{3}\+?`, 1-6 items | Departure city or airport IATA code per bound, case-insensitive. A city code covers all its airports; `+` after an airport code restricts to that airport. |
+| `destinations` | yes | CSV of string `[A-Za-z]{3}\+?`, 1-6 items | Arrival code per bound, same format; must differ from the bound's origin. |
+| `dates` | yes | CSV of string, 1-6 items | Departure date per bound, `YYYY-MM-DD`: today or later, each on or after the previous one. Beyond a merchant's booking window (BA: about 354 days ahead), that merchant returns no results and error `931`. |
+| `locale` | yes | string `[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8}){0,3}` | BCP 47 (e.g. `en-US`). Doesn't change which merchants answer or their offers. A malformed value is rejected as `This parameter is required.` |
+| `flow` | yes | `"NETWORK"` | Always `NETWORK`; no default. |
 
 ### Passenger composition
 
-| Parameter | Type | Default | Notes |
-| --- | --- | --- | --- |
-| `adults` | integer | `1` | Age 12+, `0`-`9`. `adults` + `children` must be ≥ 1, and `adults` + `children` + `infants_with_seat` ≤ 9. |
-| `children` | integer | `0` | Ages 2-11; each occupies a seat. |
-| `infants` | integer | `0` | Under 2, with no separate seat (held by an adult). `infants` + `infants_with_seat` must be ≤ `adults`. |
-| `infants_with_seat` | integer | `0` | Under 2, occupying a seat. |
-| `pax_ages` | CSV of integers | - | Per-passenger ages: 2-11 → child, 12+ → adult. Total count ≤ `adults` + `children`. |
+| Parameter | Required | Type | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `adults` | no | integer, 0 to 9 | `1` | Age 12+. `adults` + `children` ≥ 1; `adults` + `children` + `infants_with_seat` ≤ 9. |
+| `children` | no | integer, 0 to 9 | `0` | Ages 2-11, each with a seat. |
+| `infants` | no | integer, 0 to 9 | `0` | Under 2, on an adult's lap. `infants` + `infants_with_seat` ≤ `adults`. |
+| `infants_with_seat` | no | integer, 0 to 9 | `0` | Under 2, with a seat. Priced under `fare.price_per_ptc.INS`. |
+| `pax_ages` | no | CSV of integer, ≥ 2 | - | Age of each adult and child, at most `adults` + `children` values in any order; prices them in `fare.price_per_ptc` by age-based code (`B35`, `C08`). Ages must fit the passenger counts - 12+ for adults, 2-11 for children - or those merchants return no results and no `errors` entry. |
 
 ### Cabin and price
 
-| Parameter | Type | Default | Notes |
-| --- | --- | --- | --- |
-| `travel_class` | enum | `ECONOMY` | `FIRST` \| `BUSINESS` \| `ECONOMY` \| `PREMIUM_ECONOMY`. |
-| `currency` | string | `EUR` | ISO 4217 (e.g. `USD`); `AUTO` - origin-country currency; or `MERCHANT` - each merchant picks the origin country's or the locale's currency. |
+| Parameter | Required | Type | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `travel_class` | no | `FIRST` \| `BUSINESS` \| `ECONOMY` \| `PREMIUM_ECONOMY` | `ECONOMY` | Preferred cabin, not a filter. |
+| `currency` | no | string `([A-Za-z]{3}\|AUTO\|MERCHANT)` | `EUR` | ISO 4217 code. `AUTO`: the origin country's. `MERCHANT`: each merchant's choice, so currencies can mix. |
 
 ### Merchant filtering
 
-Use merchant IATA codes, not airline names.
+Use merchant codes (airline IATA codes), not airline names.
 
-| Parameter | Type | Default | Notes |
+| Parameter | Required | Type | Notes |
 | --- | --- | --- | --- |
-| `include_merchants` | CSV of strings | - | Merchant codes to allow, upper-case, no spaces. Omit to allow all. |
-| `exclude_merchants` | CSV of strings | - | Merchant codes to suppress. Can be combined with `include_merchants`; the same code in both returns 400. |
+| `include_merchants` | no | CSV of string | Codes to search, upper-case, no spaces; omit for every merchant. |
+| `exclude_merchants` | no | CSV of string | Codes to leave out; combinable with `include_merchants`, but not on the same code. |
 
 ### Result shaping
 
-| Parameter | Type | Default | Notes |
-| --- | --- | --- | --- |
-| `number_of_results` | integer, 1-1000 | merchant-defined | Cap per merchant. |
-| `nonstop` | boolean | `false` | `true` asks for non-stop flights only; each merchant decides whether to apply it. |
-| `disable_deep_links` | boolean | `false` | `true` skips deep-link generation - smaller, faster response. |
-| `preferred_landing_page` | enum | `search_results` | `passenger_details` \| `search_results` \| `home_page`. Where deep links land. |
-| `platform` | enum | `web` | `web` \| `mobile`. Affects the deep-link target. |
-| `tfl_id` | string | - | End-user query identifier for tracking. |
+| Parameter | Required | Type | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `number_of_results` | no | integer, 1 to 1000 | - | Maximum results per merchant; default is each merchant's own limit. |
+| `nonstop` | no | boolean | `false` | `true` asks for non-stop flights; each merchant decides whether to apply it. |
+| `disable_deep_links` | no | `FALSE` \| `TRUE` \| `KEEP_NETWORK` | `FALSE` | `TRUE` removes every `deep_link` (smaller response); `KEEP_NETWORK` acts as `FALSE`. |
+| `preferred_landing_page` | no | `passenger_details` \| `search_results` \| `home_page` | `search_results` | Where deep links land. |
+| `platform` | no | `mobile` \| `web` | `web` | Deep-link target platform. |
+| `tfl_id` | no | string | - | End-user query ID for tracking. |
 
 ## Response shape
 
 ```json
 {
-  "request_id": "abc123-...",
+  "request_id": "<request-id>",
   "results": [
     {
       "bounds": [
-        { "flights": [ { "marketing_airline": "BA", "flight_number": "304", "origin": { "airport": "LHR", "terminal": "5" }, "destination": { "airport": "CDG", "terminal": "2C" }, "departs_at": "2027-01-15T08:15:00Z", "arrives_at": "2027-01-15T10:35:00+01:00", "duration": "01:20" } ] },
-        { "flights": [ { "marketing_airline": "BA", "flight_number": "317", "origin": { "airport": "CDG", "terminal": "2C" }, "destination": { "airport": "LHR", "terminal": "5" }, "departs_at": "2027-01-22T20:25:00+01:00", "arrives_at": "2027-01-22T20:35:00Z", "duration": "01:10" } ] }
+        { "duration": "01:15", "flights": [
+          { "marketing_airline": "BA", "flight_number": "322", "origin": { "airport": "LHR", "terminal": "5" }, "destination": { "airport": "CDG", "terminal": "2C" },
+            "departs_at": "2027-01-03T21:00:00Z", "arrives_at": "2027-01-03T23:15:00+01:00", "duration": "01:15",
+            "booking_infos": [ { "ptc": "ADT", "priced_ptc": "ADT", "travel_class": "ECONOMY", "cabin_code": "M", "booking_code": "N", "fare_basis": "NZ0R", "fare_breakpoint": true } ] } ] },
+        { "duration": "01:10", "flights": [
+          { "marketing_airline": "BA", "flight_number": "315", "origin": { "airport": "CDG", "terminal": "2C" }, "destination": { "airport": "LHR", "terminal": "5" },
+            "departs_at": "2027-01-10T18:50:00+01:00", "arrives_at": "2027-01-10T19:00:00Z", "duration": "01:10",
+            "booking_infos": [ { "ptc": "ADT", "priced_ptc": "ADT", "travel_class": "ECONOMY", "cabin_code": "M", "booking_code": "N", "fare_basis": "NZ0R", "fare_breakpoint": true } ] } ] }
       ],
-      "fare": {
-        "currency": "GBP",
-        "itinerary_price": { "total_fare": 162.15, "tax": 92.15 },
-        "price_per_adult": { "total_fare": 162.15, "tax": 92.15 }
-      },
+      "fare": { "currency": "GBP", "itinerary_price": { "total_fare": 186.51, "tax": 93.51 }, "price_per_adult": { "total_fare": 186.51, "tax": 93.51 } },
       "merchant": "BA",
       "deep_link": "https://..."
     }
   ],
-  "errors": { "TU": "120 - No flight found on this route for merchant TU" }
+  "errors": { "TU": "120 - No flight found on this route for merchant TU" },
+  "meta": { "carriers": { "BA": { "name": "British Airways", "debug_info": ["<debug-info>"] } } }
 }
 ```
 
-One result of the quick-start search; prices and dates vary per search.
-The trip total is `fare.itinerary_price.total_fare` with `fare.currency` - there is no flat `fare.total`. `bounds[i]` is the i-th requested leg; `flights` are its segments.
+A London-Paris round trip with `include_merchants=BA,TU`, trimmed; prices vary per search. The trip total is `fare.itinerary_price.total_fare` in `fare.currency` - there is no flat `fare.total`.
 
-### Response envelope
-
-| Field | Type | Notes |
-| --- | --- | --- |
-| `meta` | object | Present only when `results` is non-empty. |
-| `request_id` | string | |
-| `results` | `object[]` | The offers. Each item follows [Result](#result). |
-| `errors` | map of merchant code → string | Per-merchant `"<code> - <message>"`. |
-
-### Result
-
-| Field | Type | Notes |
-| --- | --- | --- |
-| `bounds` | `object[]` | One per requested leg, in request order. Each item follows [Bound](#bound). |
-| `fare` | object | Follows [Fare](#fare). |
-| `merchant` | string | Merchant IATA code. |
-| `deep_link` | string | Optional. Absent when `disable_deep_links=true`. |
-| `commercial_fare_families` | string[] | Optional. Fare family identifiers, e.g. `ECOLIGHT`, `ECONOMY`, `PLUS`. |
-| `fare_family_information` | object | Optional. Fare family attributes. |
-| `discounted_fare` | boolean | Optional; sent by few merchants. |
-| `dynamic_fare` | boolean | Optional; sent by few merchants. |
-
-### Bound
-
-| Field | Type | Notes |
-| --- | --- | --- |
-| `duration` | string | `hh:mm`. |
-| `flights` | `object[]` | The segments. Each item follows [Segment](#segment). |
-| `bound_price` | `{ total_fare, tax, yq_yr_tax? }` | Price attributable to this bound. Only on round trips, and not from every merchant. |
-| `fare_family_information` | `{ travel_class?, cabin_code, fare_family, fare_family_ranking?, fare_family_code? }` | Optional. Fare family attributes. |
-| `included_checked_bags` | `{ type: weight\|piece, quantity?, weight_amount?, weight_unit?, applicable_legs }[]` | Free baggage allowance. `applicable_legs` holds 1-based leg numbers. |
-
-### Segment
-
-| Field | Type | Notes |
-| --- | --- | --- |
-| `marketing_airline` | string | Marketing carrier IATA code. |
-| `operating_airline` | string | Operating carrier, interpreted per `operating_airline_type`. |
-| `operating_airline_type` | enum | `IATA` \| `FREE_TEXT`. |
-| `flight_number` | string | |
-| `origin` / `destination` | `{ airport, terminal? }` | |
-| `departs_at` / `arrives_at` | string | ISO 8601 date-time with UTC offset. |
-| `aircraft` | string | |
-| `duration` | string | Segment duration, `hh:mm`. |
-| `booking_infos` | `object[]` | Per passenger type: `{ booking_code, cabin_code, travel_class, fare_basis, fare_family?, ptc, priced_ptc, fare_breakpoint, seats_remaining?, ticket_designator?, corporate_code? }`. `priced_ptc` is the passenger type used for pricing, which can differ from the requested `ptc`. `seats_remaining` is capped at 9, so 9 means 9 or more. |
-| `stops` | `{ iata_code, arrives_at, departs_at, aircraft? }[]` | Optional. Intermediate stops. |
-
-### Fare
-
-| Field | Type | Notes |
-| --- | --- | --- |
-| `currency` | string | ISO 4217. |
-| `itinerary_price` | object | Trip total - all passengers, taxes included. Follows [Price](#price). |
-| `price_per_adult` / `price_per_child` / `price_per_infant` | object | Per-passenger-type breakdown when applicable. Each follows [Price](#price). |
-| `price_per_ptc` | map | Replaces `price_per_adult` / `price_per_child` whenever `pax_ages` is sent - keyed by age-based codes (e.g. `B35`, `C08`), each value following [Price](#price). Also sent when `infants_with_seat` is set, with seated infants under `INS`. |
-| `restrictions` | `{ conditions? }` | Can be `{}`. When the merchant provides fare conditions, `conditions` holds the change and refund rules: `{ type: change\|refund, applicable_bounds, information_guaranteed?, is_data_available?, penalties?: { type?: reissue\|revalidation, allowed_before_departure, amount_per_passenger?, currency? }[] }[]`. `applicable_bounds` holds 1-based bound numbers; `is_data_available: false` means the rules are unknown, not free. |
-
-### Price
-
-| Field | Type | Notes |
-| --- | --- | --- |
-| `total_fare` | number | Always present. Total amount, tax included. |
-| `tax` | number | |
-| `q_surcharge` / `yq_yr_tax` / `ob_fees` | number | Optional. Surcharge / carrier-imposed tax / OB fee amounts. |
-| `full_tax_details` | `{ tax_code, amount }[]` | Optional. Itemised taxes. |
+Read [`references/response-schema.md`](references/response-schema.md) if the app uses a field beyond the example - baggage, stops, fare families, per-passenger-type prices, itemised taxes, `pax_ages` mappings - or needs to know which fields are optional. For a specific field, search that file by its exact name.
 
 ## Examples
 
@@ -189,19 +127,19 @@ The trip total is `fare.itinerary_price.total_fare` with `fare.currency` - there
 
 Developer asks: *"Build a round-trip flight search function for my application."*
 Implementation:
-1. For a worked example, London to Paris and back, one adult: map to a 2-leg itinerary - `origins=LON,PAR`, `destinations=PAR,LON`, `dates=<outbound>,<return>` - and call as in the quick start.
-2. For each `results[i]`, render `fare.itinerary_price.total_fare` + `fare.currency`, with the per-passenger-type breakdown (`fare.price_per_adult.total_fare`, etc.) when present; then for each `bound` render its segments (carrier, flight number, departure/arrival, layovers).
-3. Call to action: open `deep_link` in a new tab.
+1. For London to Paris and back, one adult: `origins=LON,PAR`, `destinations=PAR,LON`, `dates=<outbound>,<return>`, as in the quick start.
+2. For each result, show `fare.itinerary_price.total_fare` and `fare.currency`, then each bound's flights (carrier, flight number, times, layovers).
+3. Link each offer to its `deep_link` when it has one.
 
-Result: a search that returns priced offers with merchant deep links, rendered as a list sorted client-side (e.g. by price).
+Result: a search function returning priced offers and their deep links, sorted client-side.
 
 ### Example 2: Multi-city itinerary
 
 Developer asks: *"Support multi-city flight search in my app."*
 Implementation:
-1. For a worked example, Boston → Amsterdam → Paris → Boston, 2 adults: build positional lists - `origins=BOS,AMS,CDG`, `destinations=AMS,CDG,BOS`, `dates=D1,D2,D3`.
-2. Call with `flow=NETWORK&adults=2&currency=USD`.
-3. Render each result's three `bounds[]` in itinerary order.
+1. For Boston → Amsterdam → Paris → Boston, 2 adults: `origins=BOS,AMS,CDG`, `destinations=AMS,CDG,BOS`, `dates=D1,D2,D3`, `adults=2`.
+2. Render each result's three `bounds` in itinerary order.
+3. Treat `deep_link` as optional: some merchants' multi-city offers have none.
 
 Result: a multi-city search whose results carry one bound per leg.
 
@@ -215,55 +153,63 @@ Result: a search scoped to the chosen airport.
 
 ## Things to get right
 
-- **Display each airport's local date and time directly from `departs_at` / `arrives_at`.** Extract the calendar date and hour/minute components from the returned string without timezone conversion. A formatter that defaults to the viewer's timezone changes those values - even if you first rebuild a timestamp from the extracted components. BA 304 above departs `2027-01-15T08:15:00Z`, 08:15 at Heathrow, and arrives `2027-01-15T10:35:00+01:00`, 10:35 at Charles de Gaulle - matching the airline and the deep link. A `Z` means offset zero, not "convert me" - Heathrow returns `+01:00` in summer.
-- **Compute the bound's total time; take segment `duration` from the API.** Each flight's `duration` is `hh:mm` and reliable - BA 304 is `01:20` though the clocks read 08:15 and 10:35. `bound.duration` is not: it can be 60 minutes off when a layover spans a clock change. Subtract the first `departs_at` from the last `arrives_at`, keeping the offsets; drop them and LHR 17:40 → SIN 21:55 next day reads as 28h15m instead of 20h15m.
-- **Keep the three lists aligned.** Equal-length lists that pair the wrong cities are valid input and silently return a different itinerary, so build them leg by leg rather than field by field.
-- **A city code covers all its airports; `+` restricts to one airport.** `LON` covers LHR / LGW / STN / LTN / LCY and `NYC` covers JFK / LGA / EWR; a bare airport code may also pull in nearby airports (`LAX` can return `ONT` departures). Append `+` to an airport code (`LCY+`) to search only that airport; `+` on a city code (`LON+`) finds nothing.
-- **Pass the raw `+` to a query encoder.** It must arrive as `%2B`: concatenated into the URL it decodes as a space, and pre-encoded it gets encoded twice - either way the API returns 400 `must match "[a-zA-Z]{3}"`, naming the location.
-- **Sort results yourself.** The API applies no sorting - results come back loosely grouped by merchant - so order them client-side (e.g. by `fare.itinerary_price.total_fare`).
-- **Send merchant codes upper-case, and omit `include_merchants` to search all merchants.** Codes are case-sensitive and untrimmed: `ba` - or ` AZ` after a comma - returns no results and an `Unknown or unauthorized merchant` error, just like a merchant the key can't search. An explicit `*` adds an `errors["*"]` entry to every response.
-- **`travel_class` is a preference, not a filter.** A `FIRST` search can return only economy and business; each segment's actual cabin is in `booking_infos[].travel_class`.
-- **Read fare family from the bound, then the result.** `fare_family_information` sits on each bound for round trips, on the result for one-way and most other trips, and is absent on some multi-city offers - handle neither being present.
-- **Use `deep_link` exactly as returned.** It redirects to the airline's site on click rather than pointing there directly, so don't parse, rewrite, or validate it against an airline domain. Treat it as optional - some merchants omit it on multi-city and open-jaw trips.
-- **Treat deep links as short-lived.** The merchant reverifies pricing when the link is clicked, so a link stored yesterday points at stale prices. Re-run the search on user interaction and show a freshness hint ("prices updated *X seconds ago*") rather than persisting links across days.
+- **Show `departs_at` / `arrives_at` as returned, with no timezone conversion.** Each is the airport's local time; a formatter in the viewer's timezone shifts it, even after rebuilding a timestamp from the parts. BA 322 above leaves Heathrow at 21:00 (`...T21:00:00Z`) and lands at 23:15 (`...T23:15:00+01:00`); `Z` is offset zero, not "convert me".
+- **Compute a bound's total time from its first `departs_at` to its last `arrives_at`, keeping the offsets.** `bound.duration` can be 60 minutes off when a layover spans a clock change; flight `duration` is right (BA 322: `01:15`). EY from LHR on 2027-03-27 leaves at 18:00Z and lands at `2027-03-29T09:40:00+08:00`: 31h40m elapsed, `bound.duration` says `32:40`, and ignoring the offsets gives 39h40m.
+- **Build the three lists leg by leg.** Equal-length lists that pair the wrong cities are valid and silently search a different itinerary.
+- **Use `+` only on airport codes, and pass it raw to a query encoder.** `LCY+` searches London City only and `LON+` finds nothing; a bare `NYC` returns JFK, LGA and EWR departures, a bare `LAX` can return `ONT`. The `+` must arrive as `%2B`: concatenated it decodes as a space, pre-encoded it is encoded twice - both return 400 `must match "[a-zA-Z]{3}"`.
+- **Spell parameter names exactly.** Unknown query parameters are ignored, so a typo (`adult=2`) silently searches with the default instead of failing.
+- **Sort results yourself** (e.g. by `fare.itinerary_price.total_fare`); they come back grouped by merchant.
+- **Omit `include_merchants` to search every merchant.** An explicit `*` adds an `errors["*"]` entry, and codes are case-sensitive and untrimmed: `ba` or ` AZ` gets `Unknown or unauthorized merchant` and no results.
+- **Get airline names for flights from airline-code-lookup, not `meta.carriers`.** `meta.carriers` names only the merchants, while a merchant's offers often include partner airlines' flights: BA's London-Sydney offers include Qantas (`QF`) flights, and `meta.carriers` has no `QF`. Resolve every `marketing_airline` and IATA `operating_airline` code in one batched lookup.
+- **Read each flight's cabin from `booking_infos[].travel_class`.** `travel_class=FIRST` on London-Paris, a route with no first cabin, returns economy offers.
+- **Use `deep_link` as returned; re-search rather than store results.** It redirects to the merchant's site, so don't parse, rewrite or domain-check it; prices are live. Depending on the merchant, multi-city and open-jaw offers can come without one, so show the offer without a link rather than dropping it.
 
 ## Errors
 
-| HTTP | Meaning |
-| --- | --- |
-| 400 | Validation failure - e.g. a missing `origins`, `destinations` or `dates` (each named as "This parameter is required."), lists that are empty or of different lengths (`input_consistent`), an origin equal to its destination, dates in the past or out of order, malformed IATA codes, passenger counts out of range, `flow` missing (`flow_defined`). Don't retry unchanged. |
-| 400 | Invalid `X-API-Key`. |
-| 401 | Missing `X-API-Key`. |
-| 429 | Rate limit for the API key exceeded. |
-| 500 | Server error - retry once. |
+| HTTP | Code | Title | Cause |
+| --- | --- | --- | --- |
+| 400 | - | - | Validation failure: `message` names every invalid parameter - e.g. missing or unequal lists, past or unordered dates, an origin equal to its destination, over 6 bounds, passenger limits, invalid values. |
+| 400 | `38187` | Invalid parameters | Invalid API key. |
+| 401 | `38191` | Invalid HTTP header | Missing `X-API-Key` header. |
+| 429 | - | - | Rate limit for the API key exceeded; retry later with exponential backoff. |
+| 500 | - | - | Server error; retry once. |
 
-Each entry in a 200 response's top-level `errors` object is `"<code> - <message>"`:
+A merchant with no offers doesn't fail the search: the response is 200, with an `errors` entry for it.
 
 | Code | Meaning | Retry? |
 | --- | --- | --- |
 | `120` | No flight on this route for the merchant. | No |
 | `931` | No itinerary found. | No |
+| `866` | No fares for this itinerary from the merchant. | No |
+| `977` | Flight not available from the merchant. | No |
+| `920` | Past date/time not allowed - also sent for a date decades ahead (2099); a date just past the booking window gets `931`. | No |
+| `987` / `995` | No content; the message gives no reason. | No |
 | `117` / `118` | Open-jaw / multi-city not enabled for the merchant. | No |
+| `871` | Too many segments for the merchant. | No |
 | `123` / `126` | Rate limit reached - `123` for that merchant; `126` for the whole search, under the `*` key. | Later, with backoff |
-| `865` | Invalid `currency` code. | No |
+| `865` | Invalid `currency`; other merchants may price in a currency of their choice. | No |
 | `99` / `-1` | Technical error. | At most once |
-| `Unknown or unauthorized merchant` | The code is not upper-case, has a space around it, or the merchant can't be searched with this key. | No - fix the code, else drop it from `include_merchants` |
+| `Unknown or unauthorized merchant` | Code unknown, not upper-case, space-padded, or not authorized for this key. | No - fix or drop the code |
 
-Other codes come from the merchant's own system and are explained by their message.
+Other codes come from the merchant's system; the message doesn't always say why, so treat them as no offers from that merchant.
 
 ## Troubleshooting
 
-### Error bodies and status codes
-**Cause:** Error bodies are `{ message, request_id, status }`; on a 400, `message` is itself a JSON string mapping each invalid parameter (or a cross-check such as `input_consistent`) to its reason, all at once (`"{\"adults\":\"must be between 0 and 9\"}"`). A well-formed but unknown code (`ZZZ`) returns **200** with empty `results` and a `931` per merchant in `errors`. API key errors (the 401, and the 400 for an invalid key) come from the gateway instead, as `{ "errors": [{ code, title, status, detail }] }` with no `message`.
-**Solution:** Parse `message` a second time for field errors, fall back to `errors[0].detail` when there's no `message`, and validate required parameters and codes client-side.
+### Parsing a 400
+**Cause:** `message` is a JSON string mapping each invalid parameter (or a check such as `input_consistent`) to its reason, all at once: `"{\"adults\":\"must be between 0 and 9\"}"`. A malformed date or age gives `path` and `problem` keys instead; gateway errors (`38187`) are `{ errors: [{ code, title, status, detail }] }`.
+**Solution:** Branch on the body shape: parse `message` a second time, and fall back to `errors[0].detail` when there's no `message`.
+
+### Unknown location code returns 200 with no results
+**Cause:** A well-formed unknown code (`ZZZ`) isn't a 400: `results` is empty and every merchant has an `errors` entry.
+**Solution:** Validate codes client-side, e.g. from an airport picker.
 
 ### Mixed currencies in one result list
 **Cause:** `currency=MERCHANT`, or an unsupported code: it returns 200, with `865` from some merchants while others price in a currency of their choice.
 **Solution:** Use `currency=AUTO` or a valid ISO 4217 code, checked client-side.
 
 ### Hundreds of results
-**Cause:** A single search can return hundreds of results across merchants.
-**Solution:** Cap per-merchant results with `number_of_results`.
+**Cause:** A search across every merchant can return hundreds of offers.
+**Solution:** Cap them per merchant with `number_of_results`.
 
 ### One merchant missing, response is still `200`
 **Cause:** That merchant failed and is listed in `errors` as `"<code> - <message>"`; the other merchants' results are unaffected.
@@ -273,6 +219,6 @@ Other codes come from the merchant's own system and are explained by their messa
 
 These are part of the same `amadeus-travel-builder` plugin - if one isn't available in your environment, its source lives alongside this one at https://github.com/AmadeusITGroup/amadeus-travel-toolkit/tree/main/plugins/amadeus-travel-builder/skills.
 
-- [airline-code-lookup](../airline-code-lookup/SKILL.md) - to translate `merchant` (and segment carrier codes) into human-readable airline names.
-- [airport-city-search](../airport-city-search/SKILL.md) - to power the origin / destination pickers that feed into this search: pass the picked record's `iataCode` as the leg's origin or destination (with `+` for an `AIRPORT` pick).
-- [nearest-airports](../nearest-airports/SKILL.md) - to suggest airports near the user's location as a search default.
+- [airline-code-lookup](../airline-code-lookup/SKILL.md) - airline names for each flight's `marketing_airline` and `operating_airline` codes, which `meta.carriers` doesn't cover.
+- [airport-city-search](../airport-city-search/SKILL.md) - origin / destination pickers: pass the picked `iataCode`, with `+` for an `AIRPORT` pick.
+- [nearest-airports](../nearest-airports/SKILL.md) - airports near the user, as a default origin.

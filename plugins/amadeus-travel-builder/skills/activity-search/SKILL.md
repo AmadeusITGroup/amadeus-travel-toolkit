@@ -23,7 +23,7 @@ Base URL: `https://api.amadeus.com`; default to env vars `AMADEUS_GATEWAY_URL` a
 | --- | --- | --- |
 | `GET /recommendation/v1/top-activities` | Generic "top things to do in X" landing pages | [`references/top-activities.md`](references/top-activities.md) |
 | `POST /recommendation/v1/products` | Personalized feeds (traveler type, interests, budget); "similar to this product" carousels (`title`); tabs restricted to one category (`categories`) | [`references/recommended-products.md`](references/recommended-products.md); `categories` values: [`references/categories.md`](references/categories.md) |
-| `GET /api/consumer/product/{productId}` | Detail page for one known `productId` (favourite, deep link) | - |
+| `GET /api/consumer/product/{productId}` | Detail page for one known `productId` (favourite, deep link) | [`references/product-schema.md`](references/product-schema.md) for the fields |
 
 Paths are relative to the base URL. Get product's path isn't under `/recommendation/v1` - use it exactly as shown.
 
@@ -71,24 +71,28 @@ X-API-Key: <key>
 
 `57179463` stands for a stored `productId`. It's a path segment, not a query parameter.
 
+| Parameter | Required | Type | Notes |
+| --- | --- | --- | --- |
+| `productId` | yes | integer | The product's `productId`, as returned by top activities or recommended products. |
+
 ## Response shape
 
-Top activities and recommended products each return a **JSON array of products** directly. Get product returns a **single product object**, not wrapped in an array. Trimmed result from the top-activities quick-start call:
+Top activities and recommended products each return a **JSON array of products** directly. Get product returns a **single product object**, not wrapped in an array. One product from the top-activities quick-start call, trimmed (prices, ratings and `id` vary per call):
 
 ```jsonc
 {
-  "id": 17664678707136504, // Search-response identifier, not product identity.
+  "id": 17985854214047736, // Search-response identifier, not product identity.
   "productId": 57214968, // Product identity.
   "title": "Teatro Flamenco Madrid: Live the Flamenco Experience",
   "description": "<div><p>Experience authentic Spanish culture at Teatro Flamenco Madrid...",
-  "galleryImages": [ { "url": "https://...", "order": 1 } ],
+  "galleryImages": [ { "url": "https://images.holibob.tech/...", "order": 0 } ],
   "minPrice": 44.0,
   "maxPrice": 44.0,
   "priceCurrency": "EUR",
-  "bookingUrl": "https://...",
+  "bookingUrl": "https://to.discover-exp.com/...",
   "geoLocation": { "latitude": 40.4231478, "longitude": -3.7044556, "geoHash": "ezjmgwy3zu" },
-  "rating": 4.7133756,
-  "numberOfRatings": 471
+  "rating": 4.7157893,
+  "numberOfRatings": 475
 }
 ```
 Read [`references/product-schema.md`](references/product-schema.md) if the app needs a per-call search identifier or shows opening hours, cancellation policy, duration, languages or classification. For a specific field, search that file by its exact name, then read the containing section for related fields and constraints.
@@ -100,8 +104,8 @@ Read [`references/product-schema.md`](references/product-schema.md) if the app n
 Developer asks: *"Build a 'Things to do' landing page for a city."*
 Implementation:
 1. Call top activities as in the quick start, with the page's city as `cityName`.
-2. Render a card grid with `title`, `galleryImages[0].url` as the photo, `minPrice` + `priceCurrency`, and a short excerpt of the sanitized `description`.
-3. Call to action: open `bookingUrl` in a new tab.
+2. Render a card grid with `title`, the `galleryImages` entry with the lowest `order` as the photo, `minPrice` + `priceCurrency`, and a short excerpt of the sanitized `description`.
+3. Call to action: open `bookingUrl` in a new tab, when the product has one.
 
 Result: a generic top activities feed for the city.
 
@@ -118,8 +122,8 @@ Result: a personalized recommendation feed.
 
 Developer asks: *"Add a carousel of experiences similar to the one being viewed."*
 Implementation:
-1. Call recommended products with `recommendationFilters.title` set to the viewed product's title and no `interests`, plus the same destination. For a worked example, `{ "iataCode": "MAD", "title": "Teatro Flamenco Madrid: Live the Flamenco Experience" }` returns other flamenco shows, such as Corral de la Morería and Café Ziryab, among other Madrid highlights.
-2. Drop the viewed product from the results by `productId` - the seed itself comes back.
+1. Call recommended products with `recommendationFilters.title` set to the viewed product's title and no `interests`, plus the same destination. For a worked example, `{ "iataCode": "MAD", "title": "Teatro Flamenco Madrid: Live the Flamenco Experience" }` returns other flamenco shows, such as Corral de la Moreria and Café Ziryab, among other Madrid highlights.
+2. Drop the viewed product from the results by `productId`; the seed itself can come back.
 
 Result: a "similar to" carousel.
 
@@ -128,53 +132,61 @@ Result: a "similar to" carousel.
 Developer asks: *"Build a detail page for an activity a user favourited earlier."*
 Implementation:
 1. Look up the favourite's stored `productId` and call get product with it.
-2. Treat a `404` as "no longer available", separately from other errors.
+2. Treat a `404` (`6041`) as "no longer available", separately from other errors.
 3. Render the sanitized description, gallery images and opening hours (`availabilityPeriods` - see the product schema).
-4. Call to action: open `bookingUrl`.
+4. Call to action: open `bookingUrl`, when present.
 
 Result: a single-product detail view driven entirely by `productId`.
 
 ## Things to get right
 
-- **Locate a search by coordinates, IATA code or city name - and the two search endpoints spell them differently.** Top activities takes query parameters `lat`+`lon`, `iataCode` and `cityName`; recommended products takes body fields `geoLocation`, `iataCode` and `city` inside `recommendationFilters`. Top activities ignores unknown query parameters, including the body names, so a call relying on them alone returns 400 `6043`. Coordinates are a complete way to locate the search, not a refinement of a city. When several locators are sent, the API picks by priority without erroring - coordinates, then `iataCode`, then city name.
+- **Locate a search by coordinates, IATA code or city name - and the two search endpoints spell them differently.** Top activities takes query parameters `lat`+`lon`, `iataCode` and `cityName`; recommended products takes body fields `geoLocation`, `iataCode` and `city` inside `recommendationFilters`, where `countryCodes` or `continentCodes` alone also locate a search. Top activities ignores unknown query parameters, including the body names, so a call relying on them alone returns 400 `6043`. Coordinates are a complete way to locate the search, not a refinement of a city. When several locators are sent, the API picks by priority without erroring - coordinates, then `iataCode`, then city name.
 - **Top activities caps `maxRecommendations` at 10** - higher values return `400`, while recommended products accepts up to 1000. A feed that needs more than 10 uses recommended products.
 - **Use `productId` for product identity; `id` and `productId` are not interchangeable.** Do not read or store `id` unless the app specifically needs to reference an individual search response. For favourites, caches, links and deduplication, use only `productId`; omit products missing it, never fall back to another field.
-- **Narrow results with `interests`, not `categories`, unless the user wants a strict category.** Many products aren't filed under any `activities-*` category, so `categories` silently drops them; free-form `interests` has no such gap. Keep `interests` to 1-3 focused phrases - recommendation quality degrades as the list grows.
+- **Narrow results with `interests`, not `categories`, unless the user wants a strict category.** Products not filed under any `activities-*` category are silently dropped by `categories`, while free-form `interests` still returns them.
 - **`title` (similar-products mode) is ignored when `interests` is set**, so send it without `interests`.
 - **`Accept-Language` selects translated text on all three endpoints.** Without it, text defaults to English; an unavailable translation falls back to English. Translation can be partial, so `displayedLanguage` doesn't guarantee every text field is in that language.
 - **Product fields are supplier data and can be missing or inconsistent** - e.g. `categories` can say `no_category` while `taxonomies` files the product under Culture.
-- **New or sparsely described products rank low** - one can sit far beyond the default 10 results, so finding a specific product needs a larger `maxRecommendations` on recommended products.
+- **Split list-like text on the literal two characters `/n` before display.** `experienceHighlights`, `cancellationCutOff`, `modalitiesIncluded`, `modalitiesExcluded`, `modalitiesAdditionalInfo` and `additionalInformation.unstructured_data` join their items with `/n`, not a newline, so rendering them as-is shows `fees/nTour guide`.
 - **Sanitize `description` before it reaches the DOM.** It can contain supplier-authored HTML, so injecting it raw is an XSS vector.
-- **Images come from `galleryImages[].url`**, sorted by `order`. `thumbnailImage` is a bare UUID, not a URL.
+- **Sort `galleryImages` by `order` before picking a photo.** The array comes back in a different order from call to call, so `galleryImages[0]` isn't the first image. `thumbnailImage` is a bare UUID, not a URL.
 - **There is no `shortDescription`** - use a truncated, sanitized `description` for teasers.
-- **Stop at `bookingUrl` for booking.** Redirect the user there; the booking engine takes over.
+- **Stop at `bookingUrl` for booking, and handle its absence.** Redirect the user there; the booking engine takes over. A few products have no `bookingUrl` or `travelerUrl`, so code that assumes one breaks on them.
+- **Don't retry a 500 `6503` from top activities unchanged.** It's what an unsupported `currency` returns there - not transient, so the retry fails the same way (recommended products rejects the same value with 400 `6043`).
 
 ## Errors
 
-Codes shared by all three endpoints. Codes specific to a search endpoint are listed in its reference.
+Codes every endpoint returns. Codes specific to top activities and recommended products are in their references; get product's follow the table.
 
-| HTTP | Meaning |
-| --- | --- |
-| 400 | Payload or parameter validation failure. |
-| 401 | Missing, malformed or unrecognized `X-API-Key`. |
-| 403 | Forbidden. |
-| 404 | On get product: the `productId` doesn't exist or is no longer available. |
-| 429 | Rate limit for the API key exceeded. |
-| 500 | Internal server error. |
+| HTTP | Code | Title | Cause |
+| --- | --- | --- | --- |
+| 400 | `38187` | Invalid parameters | Invalid API key. |
+| 401 | `38191` | Invalid HTTP header | Missing X-API-Key header. |
+| 429 | - | - | Rate limit for the API key exceeded. |
+
+Codes only get product returns:
+
+| HTTP | Code | Title | Cause |
+| --- | --- | --- | --- |
+| 400 | - | Bad Request | A `productId` that isn't an integer; `application/problem+json` body. |
+| 404 | `6041` | Non existing product | Unknown `productId`, or the product is no longer available. |
+| 500 | `6503` | Internal Error | Unexpected server error. |
+
+Gateway errors (`38187`, `38191`) come as `{ "errors": [ { "status", "code", "title", "detail" } ] }`; the API's own errors as a bare `{ "status", "code", "title", "detail"? }`. Branch on the HTTP status, then read `code` from either shape; some 400s have none.
 
 ## Troubleshooting
 
-### 400 / 404 - code 6025 or 6056, destination not found
-**Cause:** The destination isn't known (6025) or isn't covered (6056). On top activities, 6025 also means a non-English `cityName` (`Wien`, `München`).
-**Solution:** Send the English city name. Otherwise it means no activities for that destination, not a failure; a nearby larger city or coordinates may have results.
+### 400 / 404 - code 6025, 6054, 6056 or 6087, destination not found
+**Cause:** The destination isn't known (`6025` on both search endpoints, also for a non-English city name such as `Wien` or `München`), the country or continent isn't known (`6054` or `6087`, recommended products), or the destination is known but not covered (`6056`, top activities).
+**Solution:** Send the English city name, a valid ISO country code or one of `EU`, `AS`, `NA`, `SA`, `AF`, `OC`. `6056` means no activities for that destination, not a failure; a nearby larger city or coordinates may have results.
 
 ### 200 with an empty array
-**Cause:** On recommended products, the destination resolved but the filters matched nothing. Top activities never returns `[]`.
+**Cause:** Both search endpoints return `[]` when the destination resolves but has no products (top activities for `iataCode=GOH` or `ULN`) or the filters match nothing.
 **Solution:** Handle `[]` as an empty state, and try a nearby larger city or coordinates with a `radius`.
 
 ## Related skills
 
 These are part of the same `amadeus-travel-builder` plugin - if one isn't available in your environment, its source lives alongside this one at https://github.com/AmadeusITGroup/amadeus-travel-toolkit/tree/main/plugins/amadeus-travel-builder/skills.
 
-- [city-search](../city-search/SKILL.md) - to power a destination picker that feeds this search: it covers airport-less destinations (resort towns, small coastal towns) that a hotel-concierge or "things to do" feature needs just as much as airport-served cities. For such a town, pass its coordinates (`lat`/`lon` or `geoLocation`) with a small `radius` - its name or code returns a wider regional list.
-- [airport-city-search](../airport-city-search/SKILL.md) - an alternative picker when the app already has one for flight search and you want to reuse it, though it returns almost only airport-served cities.
+- [city-search](../city-search/SKILL.md) - to power a destination picker that feeds this search: it covers airport-less destinations (resort towns, small coastal towns) that a hotel-concierge or "things to do" feature needs just as much as airport-served cities. For such a town, pass its coordinates (`lat`/`lon` or `geoLocation`) with a small `radius` - its name returns a wider regional list.
+- [airport-city-search](../airport-city-search/SKILL.md) - an alternative picker when the app already has one for flight search and you want to reuse it, though it returns only IATA-coded places, so towns without a code (such as Antibes) are missing.

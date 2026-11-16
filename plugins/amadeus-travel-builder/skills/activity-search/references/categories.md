@@ -2,9 +2,9 @@
 
 Valid values for `recommendationFilters.categories` on recommended products - not the `categories[].code` values on returned products.
 
-A parent slug also matches its subcategories; several slugs combine with OR.
+A parent slug also matches its subcategories; several slugs combine with OR. `activities-no-category` matches products filed under "No Category" - not products with no category at all, which no slug matches and only `interests` returns.
 
-| Category | Slugs |
+| Category | Values |
 | --- | --- |
 | Action & entertainment | `activities-action-entertainment`, `activities-action-entertainment-air`, `activities-action-entertainment-land`, `activities-action-entertainment-multi-adventure-games`, `activities-action-entertainment-rentals-rides`, `activities-action-entertainment-shopping`, `activities-action-entertainment-shows-events`, `activities-action-entertainment-sport-lessons`, `activities-action-entertainment-tickets-passes`, `activities-action-entertainment-water` |
 | Culture | `activities-culture`, `activities-culture-art-culture-tours`, `activities-culture-shows-events`, `activities-culture-tickets-passes` |
@@ -14,4 +14,4 @@ A parent slug also matches its subcategories; several slugs combine with OR.
 | Tours by theme | `activities-tours-by-theme`, `activities-tours-by-theme-art-culture-tours`, `activities-tours-by-theme-discovery-tours`, `activities-tours-by-theme-food-drink-tours`, `activities-tours-by-theme-historical-heritage-tours`, `activities-tours-by-theme-luxury-tours`, `activities-tours-by-theme-museum-exhibition-tours`, `activities-tours-by-theme-nature-wildlife-tours`, `activities-tours-by-theme-night-tours`, `activities-tours-by-theme-self-guided-tours`, `activities-tours-by-theme-shopping-tours`, `activities-tours-by-theme-special-tours`, `activities-tours-by-theme-sport-tours`, `activities-tours-by-theme-virtual-tours`, `activities-tours-by-theme-walking-tours` |
 | Transportation | `activities-transportation`, `activities-transportation-rentals-rides`, `activities-transportation-transfers` |
 | Workshops & classes | `activities-workshops-classes`, `activities-workshops-classes-arts-crafts`, `activities-workshops-classes-cultural-immersion`, `activities-workshops-classes-food-drink`, `activities-workshops-classes-music-dance`, `activities-workshops-classes-sport-lessons` |
-| Uncategorised | `activities-no-category` |
+| No category | `activities-no-category` |
