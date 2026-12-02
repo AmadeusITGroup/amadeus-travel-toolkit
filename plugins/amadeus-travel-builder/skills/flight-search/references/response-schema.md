@@ -29,7 +29,7 @@ Every field of a search response, from the envelope down to taxes and passenger-
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `duration` | string | `hh:mm`, can exceed 24 hours. Can be 60 minutes off when a layover spans a clock change. |
+| `duration` | string | `hh:mm`, first departure to last arrival; can exceed 24 hours. |
 | `flights` | object[] | In order. Each item follows [Segment](#segment). |
 | `included_checked_bags` | object[], optional | Included in the fare. Each item follows [Checked bags](#checked-bags). |
 | `bound_price` | object, optional | Only on round trips, not from every merchant. Follows [Bound price](#bound-price). |

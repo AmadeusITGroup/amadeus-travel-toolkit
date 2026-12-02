@@ -2,7 +2,7 @@
 
 Build applications with **Amadeus Travel Builder APIs** using your AI coding agent. The plugin ships a set of *skills* - markdown playbooks the agent loads on demand to map your prompt onto the right Amadeus endpoints, request shapes, and integration flows.
 
-The Amadeus Travel Builder APIs are free to use, with some limits on content and usage. For example, flight search covers only a subset of airlines.
+The Amadeus Travel Builder APIs are free to use, with some limits on content and usage. For example, flight search covers only [a subset of airlines](skills/flight-search/references/merchants.md).
 
 ## Install
 

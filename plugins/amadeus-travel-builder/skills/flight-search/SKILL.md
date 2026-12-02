@@ -5,7 +5,7 @@ description: Write application code that calls the Amadeus Travel Builder APIs t
 
 # Flight search
 
-Build flight search across multiple airline merchants with a single API call. Each result includes pricing and full itinerary detail, usually with a deep link that redirects to the merchant's site.
+Build flight search across [multiple airline merchants](references/merchants.md) with a single API call. Each result includes pricing and full itinerary detail, usually with a deep link that redirects to the merchant's site.
 
 You write the code; the user's app calls the Amadeus Travel Builder APIs at runtime with its own API key - you don't call them from this conversation.
 
@@ -61,23 +61,23 @@ The lists are **positional**: `origins[i]`, `destinations[i]` and `dates[i]` def
 | `children` | no | integer, 0 to 9 | `0` | Ages 2-11, each with a seat. |
 | `infants` | no | integer, 0 to 9 | `0` | Under 2, on an adult's lap. `infants` + `infants_with_seat` ≤ `adults`. |
 | `infants_with_seat` | no | integer, 0 to 9 | `0` | Under 2, with a seat. Priced under `fare.price_per_ptc.INS`. |
-| `pax_ages` | no | CSV of integer, ≥ 2 | - | Age of each adult and child, at most `adults` + `children` values in any order; prices them in `fare.price_per_ptc` by age-based code (`B35`, `C08`). Ages must fit the passenger counts - 12+ for adults, 2-11 for children - or those merchants return no results and no `errors` entry. |
+| `pax_ages` | no | CSV of integer, ≥ 2 | - | Age of each adult and child, at most `adults` + `children` values in any order; prices them in `fare.price_per_ptc` by age-based code (`B35`, `C08`). Ages must fit the passenger counts - 12+ for adults, 2-11 for children - or every merchant returns no results and an `errors` entry. |
 
 ### Cabin and price
 
 | Parameter | Required | Type | Default | Notes |
 | --- | --- | --- | --- | --- |
 | `travel_class` | no | `FIRST` \| `BUSINESS` \| `ECONOMY` \| `PREMIUM_ECONOMY` | `ECONOMY` | Preferred cabin, not a filter. |
-| `currency` | no | string `([A-Za-z]{3}\|AUTO\|MERCHANT)` | `EUR` | ISO 4217 code. `AUTO`: the origin country's. `MERCHANT`: each merchant's choice, so currencies can mix. |
+| `currency` | no | string `([A-Za-z]{3}\|[Aa][Uu][Tt][Oo]\|[Mm][Ee][Rr][Cc][Hh][Aa][Nn][Tt])` | `EUR` | ISO 4217 code. `AUTO`: the origin country's. `MERCHANT`: each merchant's choice, so currencies can mix. |
 
 ### Merchant filtering
 
-Use merchant codes (airline IATA codes), not airline names.
+Use merchant codes (airline IATA codes) from [`references/merchants.md`](references/merchants.md), not airline names.
 
-| Parameter | Required | Type | Notes |
-| --- | --- | --- | --- |
-| `include_merchants` | no | CSV of string | Codes to search, upper-case, no spaces; omit for every merchant. |
-| `exclude_merchants` | no | CSV of string | Codes to leave out; combinable with `include_merchants`, but not on the same code. |
+| Parameter | Required | Type | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `include_merchants` | no | CSV of string | `*` | Codes to search, upper-case, no spaces; omit for every merchant. |
+| `exclude_merchants` | no | CSV of string | - | Codes to leave out; combinable with `include_merchants`, but not on the same code. |
 
 ### Result shaping
 
@@ -153,13 +153,13 @@ Result: a search scoped to the chosen airport.
 
 ## Things to get right
 
-- **Show `departs_at` / `arrives_at` as returned, with no timezone conversion.** Each is the airport's local time; a formatter in the viewer's timezone shifts it, even after rebuilding a timestamp from the parts. BA 322 above leaves Heathrow at 21:00 (`...T21:00:00Z`) and lands at 23:15 (`...T23:15:00+01:00`); `Z` is offset zero, not "convert me".
-- **Compute a bound's total time from its first `departs_at` to its last `arrives_at`, keeping the offsets.** `bound.duration` can be 60 minutes off when a layover spans a clock change; flight `duration` is right (BA 322: `01:15`). EY from LHR on 2027-03-27 leaves at 18:00Z and lands at `2027-03-29T09:40:00+08:00`: 31h40m elapsed, `bound.duration` says `32:40`, and ignoring the offsets gives 39h40m.
+- **Show `departs_at` / `arrives_at` as returned, with no timezone conversion.** Each is the airport's local time; a formatter in the viewer's timezone shifts it, even after rebuilding a timestamp from the parts. BA 322 in the example response leaves Heathrow at 21:00 (`...T21:00:00Z`) and lands at 23:15 (`...T23:15:00+01:00`); `Z` is offset zero, not "convert me".
+- **Take a bound's total time from `bound.duration`.** It runs from the first departure to the last arrival, across time zones; subtracting the local times without their offsets gets it wrong. BA 322 in the example response has a `duration` of `01:15`, though its local times, 21:00 to 23:15, read as 2h15m.
 - **Build the three lists leg by leg.** Equal-length lists that pair the wrong cities are valid and silently search a different itinerary.
 - **Use `+` only on airport codes, and pass it raw to a query encoder.** `LCY+` searches London City only and `LON+` finds nothing; a bare `NYC` returns JFK, LGA and EWR departures, a bare `LAX` can return `ONT`. The `+` must arrive as `%2B`: concatenated it decodes as a space, pre-encoded it is encoded twice - both return 400 `must match "[a-zA-Z]{3}"`.
 - **Spell parameter names exactly.** Unknown query parameters are ignored, so a typo (`adult=2`) silently searches with the default instead of failing.
 - **Sort results yourself** (e.g. by `fare.itinerary_price.total_fare`); they come back grouped by merchant.
-- **Omit `include_merchants` to search every merchant.** An explicit `*` adds an `errors["*"]` entry, and codes are case-sensitive and untrimmed: `ba` or ` AZ` gets `Unknown or unauthorized merchant` and no results.
+- **Send `include_merchants` codes exactly: upper-case, no spaces.** Codes are case-sensitive and untrimmed: `ba` or ` AZ` gets `Unknown or unauthorized merchant` and no results. Omit the parameter, or send `*` alone, to search every merchant.
 - **Get airline names for flights from airline-code-lookup, not `meta.carriers`.** `meta.carriers` names only the merchants, while a merchant's offers often include partner airlines' flights: BA's London-Sydney offers include Qantas (`QF`) flights, and `meta.carriers` has no `QF`. Resolve every `marketing_airline` and IATA `operating_airline` code in one batched lookup.
 - **Read each flight's cabin from `booking_infos[].travel_class`.** `travel_class=FIRST` on London-Paris, a route with no first cabin, returns economy offers.
 - **Use `deep_link` as returned; re-search rather than store results.** It redirects to the merchant's site, so don't parse, rewrite or domain-check it; prices are live. Depending on the merchant, multi-city and open-jaw offers can come without one, so show the offer without a link rather than dropping it.
@@ -188,8 +188,9 @@ A merchant with no offers doesn't fail the search: the response is 200, with an 
 | `871` | Too many segments for the merchant. | No |
 | `123` / `126` | Rate limit reached - `123` for that merchant; `126` for the whole search, under the `*` key. | Later, with backoff |
 | `865` | Invalid `currency`; other merchants may price in a currency of their choice. | No |
+| `114` | `pax_ages` don't fit the passengers - e.g. a child age for an adult, or an adult age for a child. | No - fix the ages |
 | `99` / `-1` | Technical error. | At most once |
-| `Unknown or unauthorized merchant` | Code unknown, not upper-case, space-padded, or not authorized for this key. | No - fix or drop the code |
+| `Unknown or unauthorized merchant` | Code unknown, not upper-case, or space-padded. | No - fix or drop the code |
 
 Other codes come from the merchant's system; the message doesn't always say why, so treat them as no offers from that merchant.
 
